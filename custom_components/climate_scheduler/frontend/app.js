@@ -128,6 +128,8 @@ let humidityStep = parseFloat(localStorage.getItem('humidityStep')) || 1; // Ste
 const cleanupAutoDownloadReports = localStorage.getItem('cleanupAutoDownloadReports') === 'true'; // Opt-in: auto-download cleanup preview/result JSON files
 let currentDay = null; // Currently selected day for editing (e.g., 'mon', 'weekday')
 let currentScheduleMode = 'all_days'; // Current schedule mode: 'all_days', '5/2', 'individual'
+let useWorkdayIntegrationSetting = false;
+let workdaysSetting = ['mon', 'tue', 'wed', 'thu', 'fri'];
 let currentSchedule = []; // Currently loaded schedule nodes with all properties (time, temp, hvac_mode, etc.)
 let isLoadingSchedule = false; // Flag to prevent auto-save during schedule loading
 let isSaveInProgress = false; // Flag to prevent concurrent saves
@@ -1052,6 +1054,23 @@ function getModeTransitionSeedNodes({ schedules, previousMode, previousDay, newM
     return [];
 }
 
+function getToday52Period() {
+    const now = new Date();
+    const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][now.getDay()];
+
+    if (useWorkdayIntegrationSetting) {
+        const workdayState = haAPI?.hass?.states?.['binary_sensor.workday_sensor']?.state;
+        if (workdayState === 'on' || workdayState === 'off') {
+            return workdayState === 'on' ? 'weekday' : 'weekend';
+        }
+    }
+
+    const workdays = Array.isArray(workdaysSetting) && workdaysSetting.length > 0
+        ? workdaysSetting.map(d => String(d).toLowerCase())
+        : ['mon', 'tue', 'wed', 'thu', 'fri'];
+    return workdays.includes(today) ? 'weekday' : 'weekend';
+}
+
 function getMainEditorDisplayedDay(scheduleMode) {
     if (scheduleMode === 'all_days') {
         return 'all_days';
@@ -1066,7 +1085,7 @@ function getMainEditorDisplayedDay(scheduleMode) {
     const now = new Date();
     const weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][now.getDay()];
     if (scheduleMode === '5/2') {
-        return (weekday === 'sat' || weekday === 'sun') ? 'weekend' : 'weekday';
+        return getToday52Period();
     }
     return weekday;
 }
@@ -1078,7 +1097,7 @@ function resolveModeTransitionDay(previousMode, previousDay, newMode) {
 
     const now = new Date();
     const todayIndividual = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][now.getDay()];
-    const todayPeriod = (todayIndividual === 'sat' || todayIndividual === 'sun') ? 'weekend' : 'weekday';
+    const todayPeriod = getToday52Period();
     const individualDays = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 
     if (newMode === '5/2') {
@@ -1367,7 +1386,7 @@ async function editGroupSchedule(groupName, day = null) {
         if (currentScheduleMode === 'all_days') {
             currentDay = 'all_days';
         } else if (currentScheduleMode === '5/2') {
-            currentDay = (weekday === 'sat' || weekday === 'sun') ? 'weekend' : 'weekday';
+            currentDay = getToday52Period();
         } else {
             currentDay = weekday;
         }
@@ -6516,6 +6535,14 @@ async function loadSettings() {
     try {
         const settings = await haAPI.getSettings();
         
+        // Cache workday settings for frontend 5/2 period resolution
+        if (settings && typeof settings.use_workday_integration !== 'undefined') {
+            useWorkdayIntegrationSetting = Boolean(settings.use_workday_integration);
+        }
+        if (Array.isArray(settings?.workdays) && settings.workdays.length > 0) {
+            workdaysSetting = settings.workdays;
+        }
+        
         // Check if temperature unit changed and convert schedules if needed
         const savedUnit = settings?.temperature_unit;
         
@@ -6655,12 +6682,14 @@ async function saveSettings() {
         const workdayCheckbox = getDocumentRoot().querySelector('#use-workday-integration');
         if (workdayCheckbox) {
             settings.use_workday_integration = workdayCheckbox.checked;
+            useWorkdayIntegrationSetting = workdayCheckbox.checked;
         }
         
         // Read selected workdays
         const selectedWorkdays = getSelectedWorkdays();
         if (selectedWorkdays.length > 0) {
             settings.workdays = selectedWorkdays;
+            workdaysSetting = selectedWorkdays;
         }
         
         await haAPI.saveSettings(settings);

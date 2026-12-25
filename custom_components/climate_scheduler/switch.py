@@ -368,10 +368,7 @@ class ClimateSchedulerSwitch(CoordinatorEntity, SwitchEntity):
         if schedule_mode == "all_days":
             return schedules.get("all_days", [])
         elif schedule_mode == "5/2":
-            if current_day in ["mon", "tue", "wed", "thu", "fri"]:
-                return schedules.get("weekday", [])
-            else:
-                return schedules.get("weekend", [])
+            return schedules.get(self.storage.get_5_2_period(current_day), [])
         elif schedule_mode == "individual":
             return schedules.get(current_day, [])
         else:

@@ -166,8 +166,7 @@ class HeatingSchedulerCoordinator(DataUpdateCoordinator):
         Returns:
             True if the day is configured as a workday, False otherwise
         """
-        workdays = await self.get_workdays()
-        return day.lower() in [d.lower() for d in workdays]
+        return self.storage.get_5_2_period(day) == "weekday"
 
     def is_workday_available(self) -> bool:
         """Return whether the Workday integration is available."""

@@ -251,10 +251,7 @@ class ClimateSchedulerGroupEntity(CoordinatorEntity, ClimateEntity):
         if schedule_mode == "all_days":
             nodes = schedules.get("all_days", [])
         elif schedule_mode == "5/2":
-            if current_day in ["mon", "tue", "wed", "thu", "fri"]:
-                nodes = schedules.get("weekday", [])
-            else:
-                nodes = schedules.get("weekend", [])
+            nodes = schedules.get(self._storage.get_5_2_period(current_day), [])
         else:  # individual
             nodes = schedules.get(current_day, [])
         
@@ -272,10 +269,7 @@ class ClimateSchedulerGroupEntity(CoordinatorEntity, ClimateEntity):
                 # Get previous day's nodes based on schedule mode
                 if schedule_mode == "5/2":
                     # In 5/2 mode, determine if previous day is weekday or weekend
-                    if prev_day in ["mon", "tue", "wed", "thu", "fri"]:
-                        prev_day_nodes = schedules.get("weekday", [])
-                    else:
-                        prev_day_nodes = schedules.get("weekend", [])
+                    prev_day_nodes = schedules.get(self._storage.get_5_2_period(prev_day), [])
                 else:
                     # In individual mode, use specific day
                     prev_day_nodes = schedules.get(prev_day, [])

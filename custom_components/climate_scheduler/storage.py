@@ -9,7 +9,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.const import UnitOfTemperature
 
-from .const import DOMAIN, STORAGE_VERSION, STORAGE_KEY, DEFAULT_SCHEDULE, MIN_TEMP, MAX_TEMP
+from .const import (
+    DOMAIN,
+    STORAGE_VERSION,
+    STORAGE_KEY,
+    DEFAULT_SCHEDULE,
+    MIN_TEMP,
+    MAX_TEMP,
+    SETTING_USE_WORKDAY,
+    SETTING_WORKDAYS,
+    DEFAULT_WORKDAYS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -656,6 +666,34 @@ class ScheduleStorage:
         _LOGGER.debug(f"async_get_schedule: entity {entity_id} not found in any group")
         return None
     
+    def get_5_2_period(self, day: Optional[str] = None) -> str:
+        """Resolve a day to 'weekday' or 'weekend' for 5/2 schedule mode.
+
+        Uses Home Assistant's binary_sensor.workday_sensor when enabled in
+        settings and resolving today; otherwise falls back to the configured
+        workdays list (defaulting to Mon-Fri).
+        """
+        if day in ("weekday", "weekend"):
+            return day
+
+        today = datetime.now().strftime("%a").lower()
+        target_day = day.lower() if day else today
+
+        settings = self._data.get("settings", {})
+        if not isinstance(settings, dict):
+            settings = {}
+
+        if settings.get(SETTING_USE_WORKDAY, False) and target_day == today:
+            workday_state = self.hass.states.get("binary_sensor.workday_sensor")
+            if workday_state is not None and workday_state.state in ("on", "off"):
+                return "weekday" if workday_state.state == "on" else "weekend"
+
+        workdays = settings.get(SETTING_WORKDAYS, DEFAULT_WORKDAYS)
+        if not isinstance(workdays, list) or not workdays:
+            workdays = DEFAULT_WORKDAYS
+
+        return "weekday" if target_day in [d.lower() for d in workdays] else "weekend"
+
     def _get_nodes_for_day(self, entity_data: Dict[str, Any], day: str) -> List[Dict[str, Any]]:
         """Get nodes for a specific day based on schedule mode."""
         schedule_mode = entity_data.get("schedule_mode", "all_days")
@@ -664,16 +702,7 @@ class ScheduleStorage:
         if schedule_mode == "all_days":
             return schedules.get("all_days", [])
         elif schedule_mode == "5/2":
-            # If day is already weekday/weekend, use it directly
-            if day in ["weekday", "weekend"]:
-                return schedules.get(day, [])
-            # Otherwise map individual days to weekday/weekend
-            # Weekdays: mon, tue, wed, thu, fri -> "weekday"
-            # Weekends: sat, sun -> "weekend"
-            elif day in ["mon", "tue", "wed", "thu", "fri"]:
-                return schedules.get("weekday", [])
-            else:
-                return schedules.get("weekend", [])
+            return schedules.get(self.get_5_2_period(day), [])
         elif schedule_mode == "individual":
             return schedules.get(day, [])
         
@@ -1664,10 +1693,7 @@ class ScheduleStorage:
         if schedule_mode == "all_days":
             nodes = schedules.get("all_days", [])
         elif schedule_mode == "5/2":
-            if day in ["mon", "tue", "wed", "thu", "fri"]:
-                nodes = schedules.get("weekday", [])
-            else:  # sat, sun
-                nodes = schedules.get("weekend", [])
+            nodes = schedules.get(self.get_5_2_period(day), [])
         else:  # individual
             nodes = schedules.get(day, [])
         

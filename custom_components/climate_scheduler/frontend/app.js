@@ -130,6 +130,25 @@ let currentDay = null; // Currently selected day for editing (e.g., 'mon', 'week
 let currentScheduleMode = 'all_days'; // Current schedule mode: 'all_days', '5/2', 'individual'
 let useWorkdayIntegrationSetting = false;
 let workdaysSetting = ['mon', 'tue', 'wed', 'thu', 'fri'];
+let workdaySettingsLoaded = false;
+
+async function ensureWorkdaySettingsLoaded() {
+    if (workdaySettingsLoaded) {
+        return;
+    }
+    try {
+        const settings = await haAPI.getSettings();
+        if (settings && typeof settings.use_workday_integration !== 'undefined') {
+            useWorkdayIntegrationSetting = Boolean(settings.use_workday_integration);
+        }
+        if (Array.isArray(settings?.workdays) && settings.workdays.length > 0) {
+            workdaysSetting = settings.workdays;
+        }
+        workdaySettingsLoaded = true;
+    } catch (error) {
+        console.warn('Failed to load workday settings:', error);
+    }
+}
 let currentSchedule = []; // Currently loaded schedule nodes with all properties (time, temp, hvac_mode, etc.)
 let isLoadingSchedule = false; // Flag to prevent auto-save during schedule loading
 let isSaveInProgress = false; // Flag to prevent concurrent saves
@@ -1386,6 +1405,7 @@ async function editGroupSchedule(groupName, day = null) {
         if (currentScheduleMode === 'all_days') {
             currentDay = 'all_days';
         } else if (currentScheduleMode === '5/2') {
+            await ensureWorkdaySettingsLoaded();
             currentDay = getToday52Period();
         } else {
             currentDay = weekday;
@@ -6542,6 +6562,7 @@ async function loadSettings() {
         if (Array.isArray(settings?.workdays) && settings.workdays.length > 0) {
             workdaysSetting = settings.workdays;
         }
+        workdaySettingsLoaded = true;
         
         // Check if temperature unit changed and convert schedules if needed
         const savedUnit = settings?.temperature_unit;
@@ -6691,6 +6712,7 @@ async function saveSettings() {
             settings.workdays = selectedWorkdays;
             workdaysSetting = selectedWorkdays;
         }
+        workdaySettingsLoaded = true;
         
         await haAPI.saveSettings(settings);
         // Update runtime globals and graphs
